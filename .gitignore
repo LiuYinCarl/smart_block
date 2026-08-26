@@ -1,0 +1,23 @@
+# 依赖与日志
+node_modules/
+*.log
+.DS_Store
+
+# 构建产物（运行 npm run build 生成；模型原始文件在 models/ 已提交）
+step1_model_demo/model_data.js
+step1_model_demo/wasm_data.js
+step1_model_demo/lib/
+step1_model_demo/index.html
+step1_model_demo/verify.html
+extension/content.js
+extension/hooks_main.js
+extension/models/
+extension/lib/
+extension/vendor/
+userscript/smart-block.user.js
+
+# 临时/诊断测试脚本
+tests/_diag*.mjs
+tests/_e2e*.mjs
+tests/_ws_sim.mjs
+tests/_dbg*.mjs

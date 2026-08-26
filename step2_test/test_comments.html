@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>SmartBlock 本地验收页（模拟 B 站 / 知乎评论结构）</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 720px; margin: 0 auto; padding: 24px; background: #fafafa; }
+  h1 { font-size: 18px; } h2 { font-size: 15px; margin-top: 28px; border-left: 3px solid #fb7299; padding-left: 8px; }
+  .tip { background: #fffbe6; border: 1px solid #ffe58f; border-radius: 8px; padding: 10px 14px; font-size: 13px; line-height: 1.8; }
+  .reply-item, .sub-reply-item { background: #fff; border-radius: 8px; padding: 12px; margin: 8px 0; }
+  .reply-content, .sub-reply-item .reply-content { font-size: 14px; line-height: 1.7; }
+  .meta { color: #999; font-size: 12px; margin-bottom: 4px; }
+  .CommentItem { background: #fff; border-radius: 8px; padding: 12px; margin: 8px 0; border: 1px solid #ebebeb; }
+  .RichText { font-size: 14px; line-height: 1.7; }
+  .author { color: #175199; font-size: 12px; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+  <h1>🛡️ SmartBlock 本地验收页</h1>
+  <div class="tip">
+    装好油猴脚本或 Chrome 扩展后打开本页。<br>
+    <b>预期效果</b>：以下含辱骂/负面内容的评论会被<b>红框 + ⚠️ 徽标</b>标记（默认"标记"模式），
+    或折叠为可点击的卡片（"隐藏"模式）；正常评论不受影响。<br>
+    如果页面右下角出现 🛡️ 悬浮按钮 = 脚本已生效。没生效请先检查脚本安装与本地模型服务。
+  </div>
+
+  <h2>模拟 · B 站评论区（.reply-item > .reply-content）</h2>
+  <div class="reply-item"><div class="meta">用户A · 2小时前</div><div class="reply-content">up主这个视频做得太好了，三连支持！</div></div>
+  <div class="reply-item"><div class="meta">用户B · 1小时前</div><div class="reply-content">你这个傻逼，赶紧去死吧</div></div>
+  <div class="reply-item"><div class="meta">用户C · 58分钟前</div><div class="reply-content">请问这个bgm叫什么名字？</div></div>
+  <div class="reply-item"><div class="meta">用户D · 30分钟前</div><div class="reply-content">垃圾up主，吃相真难看，取关了</div></div>
+  <div class="sub-reply-item"><div class="meta">用户E 回复 用户A · 5分钟前</div><div class="reply-content">确实，这期质量很高</div></div>
+  <div class="sub-reply-item"><div class="meta">用户F 回复 用户B · 2分钟前</div><div class="reply-content">草泥马什么玩意，滚远点</div></div>
+
+  <h2>模拟 · 知乎评论（.CommentItem > .RichText）</h2>
+  <div class="CommentItem"><div class="author">答主</div><div class="RichText">补充一个数据来源，供大家参考。</div></div>
+  <div class="CommentItem"><div class="author">匿名用户</div><div class="RichText">这人就是纯纯的脑残，别跟他争论了</div></div>
+  <div class="CommentItem"><div class="author">路人</div><div class="RichText">写得很详细，学到了，谢谢分享</div></div>
+  <div class="CommentItem"><div class="author">杠精本精</div><div class="RichText">就这水平也敢出来写答案？笑死人了</div></div>
+</body>
+</html>

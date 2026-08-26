@@ -1,0 +1,21 @@
+{
+  "name": "smart-block",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地小型语言模型驱动的评论/弹幕屏蔽（<50MB，浏览器本地推理）",
+  "scripts": {
+    "build": "node build/build.js",
+    "test": "node tests/run_tests.js",
+    "test:unit": "node --test tests/unit.test.js",
+    "test:coverage": "node --experimental-test-coverage --test tests/unit.test.js",
+    "test:coverage:gate": "node tests/check_coverage.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "puppeteer-core": "^25.9.0",
+    "ws": "^8.21.3"
+  }
+}

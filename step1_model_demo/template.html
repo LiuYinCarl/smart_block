@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartBlock · 本地轻量语言模型标注演示（<50MB）</title>
+<style>
+  :root { --bg:#f5f6f7; --card:#fff; --line:#e5e6eb; --text:#1f2329; --sub:#86909c; --accent:#165dff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width:860px; margin:0 auto; padding:24px 16px 80px; }
+  header h1 { font-size:22px; margin:8px 0 4px; }
+  header p { color:var(--sub); font-size:13px; margin:4px 0; line-height:1.7; }
+  .badges { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 20px; }
+  .badge { padding:3px 10px; border-radius:999px; font-size:12px; background:#e8f3ff; color:#165dff; border:1px solid #d6e8ff; }
+  .badge.green { background:#e8ffea; color:#00b42a; border-color:#c9f5ce; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  textarea { width:100%; min-height:120px; border:1px solid #d9d9d9; border-radius:8px; padding:10px 12px; font-size:14px; resize:vertical; font-family:inherit; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  button { border:none; border-radius:8px; padding:8px 18px; font-size:14px; cursor:pointer; background:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; font-size:12px; cursor:pointer; color:var(--text); }
+  .chip:hover { border-color:var(--accent); color:var(--accent); }
+  #status { font-size:12px; color:var(--sub); margin-top:8px; min-height:18px; word-break:break-all; }
+  #status .ok { color:#00b42a; } #status .err { color:#f53f3f; } #status .busy { color:#ff7d00; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--sub); font-weight:600; font-size:12px; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:600; }
+  .tag.negative { background:#fff1f0; color:#f53f3f; }
+  .tag.neutral { background:#f0f1f2; color:#4e5969; }
+  .tag.positive { background:#e8ffea; color:#00b42a; }
+  .tag.toxic { background:#ffece8; color:#d93026; }
+  .bar { width:90px; height:6px; background:#eee; border-radius:3px; overflow:hidden; display:inline-block; vertical-align:middle; }
+  .bar > i { display:block; height:100%; }
+  .engine { font-size:11px; color:var(--sub); }
+  .engine .mb { color:#722ed1; }
+  .note { font-size:12px; color:var(--sub); margin-top:14px; line-height:1.8; }
+  code { background:#f0f1f2; padding:1px 5px; border-radius:4px; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🧠 SmartBlock · 本地轻量语言模型标注演示</h1>
+    <p>
+      第一步交付：在浏览器<b>本地</b>运行一个 <b>&lt;50MB</b> 的小型语言模型，对短文本（评论 / 弹幕）打标记。
+      模型已内置在仓库（<code>models/</code> + <code>model_data.js</code>），推理引擎同样本地化，
+      双击打开即可<b>完全离线</b>运行；推理在本地进行，内容<b>不会上传到任何服务器</b>。
+    </p>
+    <div class="badges">
+      <span class="badge green">引擎 A · 轻量 n-gram（内置语料，中文/英文通用，&lt;1MB，毫秒级）</span>
+      <span class="badge" id="mb-badge">引擎 B · MobileBERT-MNLI 零样本（约 25.7MB，英文）</span>
+    </div>
+  </header>
+
+  <div class="card">
+    <textarea id="input" placeholder="输入要打标签的短文本，每行一条。示例：&#10;你这个傻逼，赶紧去死吧&#10;太棒了，支持up主！&#10;请问几点更新&#10;You are an idiot and I hope you die&#10;I love this video, great work!"></textarea>
+    <div class="row">
+      <button id="run">🚀 打标签</button>
+      <span id="status">初始化中…</span>
+    </div>
+    <div class="row" id="chips">
+      <span class="chip">🎲 随机示例</span>
+      <span class="chip">🌐 英文示例</span>
+      <span class="chip">📺 弹幕示例</span>
+      <span class="chip">🗑️ 清空</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead><tr><th style="width:38%">文本</th><th>标记</th><th>置信度</th><th>引擎</th></tr></thead>
+      <tbody id="results"></tbody>
+    </table>
+    <p class="note">
+      判定规则：<b>negative</b>（负面/攻击性）概率 ≥ 阈值即标记为需要处理。
+      MobileBERT 为英文零样本分类（标签 toxic/negative/neutral/positive），
+      中文等文本自动走轻量 n-gram 引擎。
+      运行时依赖（推理库 / WASM 引擎 / 模型）均已本地化：推理库在 <code>lib/</code>、
+      WASM 在 <code>lib/wasm/</code>、模型在 <code>models/</code> 与 <code>model_data.js</code>；
+      本地文件缺失时自动回退到多源 CDN（npmmirror → jsdelivr → unpkg）。
+    </p>
+  </div>
+</div>
+
+<script>
+/*__NGRAM__*/
+/*__CORPUS__*/
+/*__CLASSIFIER__*/
+/*__LIBRARY_LOADER__*/
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const statusEl = $('status');
+  const mbBadge = $('mb-badge');
+  const threshold = 0.5;
+
+  const setStatus = (html) => { statusEl.innerHTML = html; };
+
+  // ============ 内嵌资源：仅 file:// 离线场景需要（HTTP 直接用仓库真实文件） ============
+  async function ensureEmbeddedData() {
+    if (location.protocol !== 'file:') return; // HTTP：模型/WASM 走真实文件
+    if (window.__SB_EMBED || window.__SB_WASM) return; // 已由静态标签加载
+    await loadScript('./model_data.js');
+    await loadScript('./wasm_data.js');
+    // 安装 fetch 补丁：拦截模型/WASM 请求，返回内嵌数据（file:// 下 fetch 本地文件被 CORS 禁止）
+    const EMBED = window.__SB_EMBED || {};
+    const WASM = window.__SB_WASM || {};
+    if (!Object.keys(EMBED).length && !Object.keys(WASM).length) return;
+    const cache = {};
+    const decode = (name, src) => {
+      if (!cache[name]) {
+        const bin = atob(src);
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        cache[name] = u8;
+      }
+      return cache[name];
+    };
+    const origFetch = window.fetch;
+    window.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      for (const name in EMBED) if (url.includes(name)) return new Response(decode(name, EMBED[name]), { status: 200 });
+      for (const name in WASM) if (url.includes(name)) return new Response(decode(name, WASM[name]), { status: 200 });
+      return origFetch(input, init);
+    };
+  }
+
+  // ============ 加载推理引擎（仅本地源，零外网） ============
+  async function loadLib() {
+    try {
+      await ensureEmbeddedData();
+      const lib = await loadTransformersLibrary({
+        extraSources: ['./lib/transformers.umd.js'], // 仓库内置（UMD 包装），file:// 离线可用
+        onStatus: (m) => setStatus('<span class="busy">● ' + m + '</span>'),
+      });
+      // WASM 引擎本地优先（file:// 时由上方 fetch 补丁兜底内嵌数据）。
+      // 关键：必须单线程 + 非 proxy，否则 ort-web 会请求 ort-wasm-simd-threaded.wasm
+      //（多线程 worker），该文件未本地化且浏览器还需 COI 才能启用线程。
+      try {
+        const w = lib.env.backends.onnx.wasm;
+        w.wasmPaths = './lib/wasm/';
+        w.numThreads = 1;
+        w.proxy = false;
+      } catch (e) { /* ignore */ }
+      lib.env.useBrowserCache = false; // 模型已本地内嵌，无需浏览器缓存
+      setStatus('<span class="ok">● 推理引擎就绪（本地）</span>');
+      return lib;
+    } catch (e) {
+      setStatus('<span class="err">● 推理引擎不可用：' + e.message + '（仅轻量模型可用）</span>');
+      return null;
+    }
+  }
+
+  // ============ 初始化 ============
+  (async function init() {
+    const lib = await loadLib();
+
+    // 轻量模型（始终可用）
+    const ngram = new NGramModel(CORPUS);
+    ngram.train();
+
+    // 统一分类器
+    const clf = new SmartClassifier({
+      ngram,
+      threshold,
+      localModelPath: '../models', // 仓库内置模型；file:// 由补丁读取内嵌数据，缺失时回退 CDN
+      loadTransformers: async () => {
+        const l = (typeof transformers !== 'undefined') ? transformers : (window.transformers || null);
+        if (l && l.pipeline) return l;
+        if (lib && lib.pipeline) return lib;
+        return null;
+      },
+    });
+
+    const samples = {
+      '随机示例': [
+        '你这个傻逼，赶紧去死吧',
+        '这主播真下头，取关了',
+        '太棒了，支持up主！',
+        '请问几点更新',
+        '草泥马什么玩意',
+        '哈哈哈哈哈笑死我了',
+      ],
+      '英文示例': [
+        'You are an idiot and I hope you die',
+        'stupid piece of garbage, get lost',
+        'I love this video, great work!',
+        'When is the next part coming?',
+        'this is a scam, delete this channel',
+        'thanks for the great tutorial',
+      ],
+      '弹幕示例': [
+        '前方高能预警',
+        '打卡',
+        '666666',
+        '名场面',
+        '这个主播就是条狗',
+        '恶心死了，赶紧删了吧',
+        '弹幕护体',
+        '泪目',
+      ],
+    };
+
+    // 懒加载 MobileBERT（模型在仓库内，本地读取；延迟让页面先可用）
+    setTimeout(() => {
+      if (!clf.loadTransformers) {
+        setStatus('<span class="err">● 推理引擎不可用，MobileBERT 跳过（轻量模型可用）</span>');
+        return;
+      }
+      setStatus('<span class="busy">● MobileBERT 初始化中…（模型内置在仓库，本地加载）</span>');
+      clf.initTransformer().then(() => {
+        if (clf.transformerStatus === 'ready') {
+          setStatus('<span class="ok">● MobileBERT 就绪（本地推理）</span>');
+          mbBadge.className = 'badge green';
+          mbBadge.textContent = '引擎 B · MobileBERT-MNLI 零样本（已就绪，约 25.7MB）';
+        } else {
+          setStatus('<span class="err">● MobileBERT 加载失败：' + (clf.transformerError || '未知错误') + '（轻量模型仍可用）</span>');
+        }
+      });
+    }, 800);
+
+    $('chips').addEventListener('click', (e) => {
+      const chip = e.target;
+      if (!chip.classList.contains('chip')) return;
+      const key = chip.textContent.trim();
+      if (key === '🗑️ 清空') { $('input').value = ''; return; }
+      $('input').value = samples[key] ? samples[key].join('\n') : $('input').value;
+      if (key === '🎲 随机示例') run();
+    });
+
+    async function run() {
+      const texts = $('input').value.split('\n').map((s) => s.trim()).filter(Boolean);
+      if (!texts.length) return;
+      const btn = $('run');
+      btn.disabled = true;
+      btn.textContent = '⏳ 推理中…';
+      const t0 = performance.now();
+      const results = await clf.classifyBatch(texts);
+      const ms = Math.round(performance.now() - t0);
+      btn.disabled = false;
+      btn.textContent = '🚀 打标签';
+      render(results, ms);
+    }
+
+    function render(results, ms) {
+      const tbody = $('results');
+      tbody.innerHTML = '';
+      for (const r of results) {
+        const tr = document.createElement('tr');
+        const labelText = r.label === 'toxic' ? '攻击性' : (r.label === 'negative' ? '负面' : (r.label === 'positive' ? '正面' : '中性'));
+        const color = (r.label === 'toxic' || r.label === 'negative') ? '#f53f3f' : (r.label === 'positive' ? '#00b42a' : '#4e5969');
+        const score = Math.max(0, Math.min(1, r.score));
+        tr.innerHTML =
+          '<td>' + escapeHtml(r.text) + '</td>' +
+          '<td><span class="tag ' + r.label + '">' + labelText + '</span></td>' +
+          '<td><span class="bar"><i style="width:' + Math.round(score * 100) + '%;background:' + color + '"></i></span> ' + Math.round(score * 100) + '%</td>' +
+          '<td><span class="engine' + (r.engine === 'mobilebert' ? ' mb' : '') + '">' + (r.engine === 'mobilebert' ? 'MobileBERT' : '轻量 n-gram') + '</span></td>';
+        tbody.appendChild(tr);
+      }
+      const tfoot = document.createElement('tr');
+      tfoot.innerHTML = '<td colspan="4" style="color:var(--sub);font-size:12px;border-bottom:none">共 ' + results.length + ' 条 · 本地推理耗时 ' + ms + ' ms</td>';
+      tbody.appendChild(tfoot);
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    $('run').addEventListener('click', run);
+    // 首次自动跑随机示例
+    $('input').value = samples['随机示例'].join('\n');
+    run();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>ws-sim</title></head>
+<body>
+  <h1>弹幕拦截模拟（连 ws://127.0.0.1:9000）</h1>
+  <div id="log"></div>
+  <script>
+    const log = document.getElementById('log');
+    function add(msg) { log.innerHTML += '<div>' + msg + '</div>'; }
+    add('window.WebSocket 类名: ' + window.WebSocket.name);
+    const ws = new WebSocket('ws://127.0.0.1:9000');
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => add('onopen 已连接');
+    ws.onerror = () => add('onerror');
+    ws.onclose = (e) => add('onclose ' + e.code + ' ' + e.reason);
+    ws.onmessage = async (e) => {
+      // 模拟页面解析 B 站帧（解 zlib + JSON，取 info[1] 弹幕文本）
+      try {
+        const buf = new Uint8Array(e.data);
+        const ver = (buf[6] << 8) | buf[7];
+        const body = buf.subarray(16);
+        let text = body;
+        if (ver === 2) {
+          const ds = new DecompressionStream('deflate');
+          text = await new Response(new Blob([body]).stream().pipeThrough(ds)).arrayBuffer();
+        }
+        const json = JSON.parse(new TextDecoder().decode(new Uint8Array(text)));
+        add('收到弹幕: ' + json.info[1]);
+        document.title = json.info[1];
+      } catch (err) { add('帧解析失败: ' + err.message); }
+    };
+    ws.onopen = () => add('WebSocket 已连接');
+    ws.onerror = (e) => add('WS 错误');
+  </script>
+</body>
+</html>
