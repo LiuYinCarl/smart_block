@@ -1,8 +1,8 @@
 /**
- * main.js — 入口：只做一件事——用多语言大模型标记知乎评论
+ * main.js — 入口：只做一件事——用多语言大模型标记网页评论
  *
  * 时序：
- *  - DOMContentLoaded 后：创建分类器（多语言情感模型，129MB，本地加载）→
+ *  - DOMContentLoaded 后：创建分类器（多语言情感模型，约 130MB，扩展内置本地加载）→
  *    启动评论监听 → 创建控制面板；模型加载完成后评论自动开始标记。
  *  - 无轻量模型、无弹幕拦截（已移除；git 历史有备份）。
  */
@@ -30,7 +30,7 @@
     // 1) 评论分类器：多语言情感大模型（严格本地）
     const classifier = new SmartClassifier.SmartClassifier({
       threshold: settings.threshold,
-      // 扩展内置模型（chrome-extension://models/）；油猴用本地静态服务
+      // 扩展内置模型（chrome-extension://…/models/）；无扩展环境时回退本地静态服务
       localModelPath: window.__sbModelLocalPath || 'http://127.0.0.1:8000/models',
       allowRemote: false,
       loadTransformers: () => LibLoader.loadTransformersLibrary().then((lib) => {
@@ -50,6 +50,7 @@
       classifyBatch: (texts) => classifier.classifyBatch(texts),
       onResult: (el, result) => {
         if (!settings.enabled || settings.mode === 'off') return;
+        if (result.engine === 'pending') return; // 未实际判定的不贴徽标，避免误导
         if (settings.mode === 'mark') UI.markElement(el, result, watcher.config);
       },
       onFlagged: (el, result) => {
@@ -79,7 +80,7 @@
 
     UI.injectStyles();
     window.__sbApi = { classifier, watcher, panel, settings };
-    console.log('[SmartBlock] 已启动，多语言模型加载中（约 129MB，本地）');
+    console.log('[SmartBlock] 已启动，多语言模型加载中（约 130MB，本地）');
   }
 
   if (document.readyState === 'loading') {

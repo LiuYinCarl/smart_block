@@ -102,7 +102,12 @@ class SmartClassifier {
     for (const t of texts) {
       const key = this._cacheKey(t);
       const hit = this.cache.get(key);
-      if (hit) { results.push(hit); continue; }
+      if (hit) {
+        // 阈值可在面板中随时调整：命中缓存时按当前阈值重算 flagged
+        hit.flagged = hit.label === 'negative' && hit.score >= this.threshold;
+        results.push(hit);
+        continue;
+      }
       const item = { text: t, key };
       results.push(item);
       pending.push(item);
@@ -145,7 +150,8 @@ class SmartClassifier {
       if (it._res) {
         Object.assign(it, it._res);
         delete it._res;
-        this._cachePut(it.key, it);
+        // pending（模型未就绪/推理失败）是瞬时结果，不缓存——否则一次失败会让该文本永远不再判定
+        if (it.engine !== 'pending') this._cachePut(it.key, it);
       }
     }
     return results;

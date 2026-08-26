@@ -22,10 +22,14 @@ async function main() {
   console.log('\n[1] 多语言大模型本地推理（严格本地，中英）');
   let lib;
   try {
-    lib = require('/tmp/tjs-test/node_modules/@xenova/transformers');
+    lib = require('@xenova/transformers');
   } catch (e) {
-    ok('transformers 库可用', false, '未安装 @xenova/transformers（测试环境依赖）');
-    process.exit(1);
+    try {
+      lib = require('/tmp/tjs-test/node_modules/@xenova/transformers'); // 兼容旧测试环境
+    } catch (e2) {
+      ok('transformers 库可用', false, '未安装 @xenova/transformers（npm install 后重试）');
+      process.exit(1);
+    }
   }
   const { SmartClassifier } = require(path.join(ROOT, 'src/smart_classifier.js'));
   const clf = new SmartClassifier({

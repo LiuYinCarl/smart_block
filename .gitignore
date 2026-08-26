@@ -21,6 +21,7 @@ tests/_e2e*.mjs
 tests/_ws_sim.mjs
 tests/_dbg*.mjs
 
-# 超大模型（>100MB，GitHub 单文件限制；用 tools/download_model.sh 下载）
-models/Xenova/distilbert-base-multilingual-cased-sentiments-student/
+# 超大模型权重（>100MB，GitHub 单文件限制）：以 .part* 分片提交，
+# 完整文件由 tools/prepare_model.js 合并还原（npm run build 自动调用）
+models/Xenova/distilbert-base-multilingual-cased-sentiments-student/onnx/model_quantized.onnx
 extension/models/

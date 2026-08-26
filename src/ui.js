@@ -19,7 +19,6 @@ const DEFAULT_SETTINGS = {
   mode: 'mark',          // 'mark' | 'hide' | 'off'
   threshold: 0.5,
   useHeuristic: true,    // 未知站点是否启用启发式扫描
-  loadTransformer: true, // 是否加载 MobileBERT（英文增强）
 };
 
 function loadSettings() {
@@ -128,16 +127,15 @@ function markElement(el, result, config) {
   }
   badge.className = 'sb-flag-badge ' + cls;
   badge.textContent = '🔖 ' + text + (score ? ' ' + score : '');
-  const isAI = result.engine === 'mobilebert' || result.engine === 'multilingual';
   const engine = document.createElement('span');
-  engine.className = 'sb-tag ' + (isAI ? 'mobilebert' : 'ngram');
-  engine.textContent = isAI ? 'AI' : '轻量';
+  engine.className = 'sb-tag ' + (result.engine === 'multilingual' ? 'mobilebert' : 'ngram');
+  engine.textContent = result.engine === 'multilingual' ? 'AI' : '未判定';
   badge.appendChild(engine);
 
   target.insertBefore(badge, target.firstChild);
 }
 
-/** 隐藏模式：替换为占位卡片，点击展开/收起 */
+/** 隐藏模式：替换为占位卡片，点击卡片在「隐藏原文 / 展开原文」之间切换 */
 function hideElement(el, result, config) {
   const target = findContainer(el, config);
   if (target.getAttribute('data-sb-hidden')) return;
@@ -147,12 +145,11 @@ function hideElement(el, result, config) {
   const card = document.createElement('div');
   card.setAttribute('data-sb-ui', '');
   card.className = 'sb-hide-card';
-  card.innerHTML = '';
   const label = document.createElement('span');
-  label.textContent = `🛡️ 已隐藏可疑内容（${result.label === 'toxic' ? '攻击' : '负面'} ${pct}%）· 点击查看`;
+  label.textContent = `🛡️ 已隐藏可疑内容（负面 ${pct}%）· 点击查看`;
   const score = document.createElement('span');
   score.className = 'sb-hide-score';
-  score.textContent = `  [${result.engine === 'mobilebert' ? 'AI' : '轻量'}]`;
+  score.textContent = `  [${result.engine === 'multilingual' ? 'AI' : '未判定'}]`;
   card.appendChild(label);
   card.appendChild(score);
 
@@ -160,27 +157,12 @@ function hideElement(el, result, config) {
   target.style.display = 'none';
   target.parentNode.insertBefore(card, target);
 
+  // 卡片保持可见，点击即切换原文显隐（再次点击重新收起）
   card.addEventListener('click', () => {
     const original = hiddenOriginals.get(card);
     if (!original) return;
-    if (original.style.display === 'none') {
-      original.style.display = '';
-      card.style.display = 'none';
-    }
-    card.addEventListener('click', () => toggleHide(card), { once: true });
-  }, { once: true });
-}
-
-function toggleHide(card) {
-  const original = hiddenOriginals.get(card);
-  if (!original) return;
-  if (original.style.display === 'none') {
-    original.style.display = '';
-    card.style.display = 'none';
-  } else {
-    original.style.display = 'none';
-    card.style.display = '';
-  }
+    original.style.display = original.style.display === 'none' ? '' : 'none';
+  });
 }
 
 // ============================ 悬浮控制面板 ============================
@@ -217,30 +199,21 @@ function createPanel({ settings, onSettingsChange, getStats, getModelStatus }) {
         <option value="0">仅已知站点</option>
       </select>
     </div>
-    <div class="sb-row"><label>AI 引擎</label>
-      <select id="sb-transformer">
-        <option value="1">下载 MobileBERT（25MB）</option>
-        <option value="0">仅轻量模型</option>
-      </select>
-    </div>
     <div class="sb-status" id="sb-status"></div>
   `;
 
   const modeSel = panel.querySelector('#sb-mode');
   const thresholdInput = panel.querySelector('#sb-threshold');
   const heuristicSel = panel.querySelector('#sb-heuristic');
-  const transformerSel = panel.querySelector('#sb-transformer');
   const statusEl = panel.querySelector('#sb-status');
 
   modeSel.value = settings.mode;
   heuristicSel.value = settings.useHeuristic ? '1' : '0';
-  transformerSel.value = settings.loadTransformer ? '1' : '0';
 
   const apply = () => {
     settings.mode = modeSel.value;
     settings.threshold = parseInt(thresholdInput.value, 10) / 100;
     settings.useHeuristic = heuristicSel.value === '1';
-    settings.loadTransformer = transformerSel.value === '1';
     saveSettings(settings);
     if (onSettingsChange) onSettingsChange(settings);
     thresholdInput.parentNode.querySelector('label').textContent =
@@ -252,10 +225,10 @@ function createPanel({ settings, onSettingsChange, getStats, getModelStatus }) {
     const st = getStats ? getStats() : {};
     const ms = getModelStatus ? getModelStatus() : 'idle';
     let modelHtml = '';
-    if (ms === 'ready') modelHtml = '<span class="ok">● MobileBERT 就绪</span>';
-    else if (ms === 'loading') modelHtml = '<span class="busy">● MobileBERT 下载中…（约25MB，仅首次）</span>';
-    else if (ms === 'error') modelHtml = '<span class="err">● MobileBERT 不可用，已用轻量模型</span>';
-    else modelHtml = '<span class="busy">● 轻量模型就绪</span>';
+    if (ms === 'ready') modelHtml = '<span class="ok">● 多语言模型就绪（本地推理）</span>';
+    else if (ms === 'loading') modelHtml = '<span class="busy">● 模型加载中…（内置约 130MB，首次需初始化）</span>';
+    else if (ms === 'error') modelHtml = '<span class="err">● 模型不可用，评论暂不处理</span>';
+    else modelHtml = '<span class="busy">● 模型未加载</span>';
     statusEl.innerHTML =
       `<div>评论 已处理 ${st.processed || 0} 条 · 命中 ${st.flagged || 0} 条</div>` +
       `<div>${modelHtml}</div>`;
@@ -264,7 +237,6 @@ function createPanel({ settings, onSettingsChange, getStats, getModelStatus }) {
   modeSel.addEventListener('change', apply);
   thresholdInput.addEventListener('input', apply);
   heuristicSel.addEventListener('change', apply);
-  transformerSel.addEventListener('change', apply);
 
   fab.addEventListener('click', () => panel.classList.toggle('open'));
   document.documentElement.appendChild(fab);

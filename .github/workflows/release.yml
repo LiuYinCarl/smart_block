@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      # 合并模型分片 + 打包扩展（模型内置，开箱即用）
+      - name: 构建扩展
+        run: npm run build
+
+      - name: 构建前自检
+        run: npm test
+
+      - name: 打包扩展 zip
+        run: |
+          cd extension
+          zip -r ../smart-block-extension.zip .
+          cd ..
+          ls -lh smart-block-extension.zip
+
+      - name: 创建 Release 并上传扩展包
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" smart-block-extension.zip \
+            --title "SmartBlock ${GITHUB_REF_NAME}" \
+            --generate-notes

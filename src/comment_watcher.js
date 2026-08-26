@@ -67,12 +67,18 @@ const SITE_CONFIGS = {
 const HEURISTIC_RE = /comment|reply|review|cmt|danmaku|评论|弹幕|回复/i;
 
 function getSiteConfig(hostname) {
-  return SITE_CONFIGS[hostname] || null;
+  if (SITE_CONFIGS[hostname]) return SITE_CONFIGS[hostname];
+  // 子域名回退：m.weibo.com → weibo.com
+  const parts = String(hostname || '').split('.');
+  for (let i = 1; i < parts.length - 1; i++) {
+    const cfg = SITE_CONFIGS[parts.slice(i).join('.')];
+    if (cfg) return cfg;
+  }
+  return null;
 }
 
 /** 从元素提取纯文本（裁剪到合理长度） */
 function extractText(el) {
-  if (el.getAttribute && el.getAttribute('data-sb-processed')) return '';
   const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
   if (text.length < 2 || text.length > 500) return '';
   return text;
@@ -113,6 +119,8 @@ class CommentWatcher {
     this.stats = { processed: 0, flagged: 0 };
     this._idle = null;
     this._observer = null;
+    this._obTimer = null;
+    this._visCb = null; // 页面不可见时挂起的 visibilitychange 回调
   }
 
   /** 启动监听 */
@@ -177,8 +185,12 @@ class CommentWatcher {
 
   stop() {
     if (this._observer) this._observer.disconnect();
-    if (this._obTimer) clearTimeout(this._obTimer);
+    if (this._obTimer) { clearTimeout(this._obTimer); this._obTimer = null; }
     if (this._idle) cancelIdleCallback(this._idle);
+    if (this._visCb) {
+      try { document.removeEventListener('visibilitychange', this._visCb); } catch (e) { /* ignore */ }
+      this._visCb = null;
+    }
     for (const t of this._expandTimers) clearTimeout(t);
     this._expandTimers = [];
   }
@@ -204,11 +216,30 @@ class CommentWatcher {
     schedule();
   }
 
+  _pageHidden() {
+    return typeof document !== 'undefined' &&
+      (document.hidden === true || document.visibilityState === 'hidden');
+  }
+
+  /** 页面不可见时不空转轮询：挂起，待恢复可见后再处理队列 */
+  _waitVisible() {
+    if (this._visCb || typeof document === 'undefined' || !document.addEventListener) return;
+    const onVis = () => {
+      if (this._pageHidden()) return;
+      document.removeEventListener('visibilitychange', onVis);
+      this._visCb = null;
+      if (this.queue.length && !this.busy) this._flush();
+    };
+    this._visCb = onVis;
+    document.addEventListener('visibilitychange', onVis);
+  }
+
   async _processSlice() {
     try {
-      if (document.hidden || document.visibilityState === 'hidden') {
+      if (this._pageHidden()) {
         this.busy = false;
-        this._flush(); // 页面不可见时延后
+        this._idle = null;
+        this._waitVisible(); // 页面不可见时挂起，而非反复重排空闲回调
         return;
       }
       const slice = this.queue.splice(0, 10); // 批量推理（WASM 批量比逐条快，10 条一批平衡流畅度）
@@ -219,7 +250,7 @@ class CommentWatcher {
       try {
         results = await this.classifyBatch(texts);
       } catch (e) {
-        results = texts.map((t) => ({ text: t, flagged: false, label: 'neutral', score: 0, engine: 'ngram' }));
+        results = texts.map((t) => ({ text: t, flagged: false, label: 'neutral', score: 0, engine: 'pending' }));
       }
       for (let i = 0; i < slice.length; i++) {
         const item = slice[i];
@@ -241,8 +272,14 @@ class CommentWatcher {
       }
     } finally {
       this.busy = false;
-      if (this.queue.length) this._flush();
-      else this._idle = null;
+      if (this._pageHidden()) {
+        this._idle = null;
+        this._waitVisible();
+      } else if (this.queue.length) {
+        this._flush();
+      } else {
+        this._idle = null;
+      }
     }
   }
 }

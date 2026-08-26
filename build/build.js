@@ -88,6 +88,13 @@ function buildDemo() {
 }
 
 // ---------- 主流程 ----------
+// 模型权重 >100MB，以 45MB 分片提交在仓库；构建前确保已合并还原（幂等）
+try {
+  require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tools', 'prepare_model.js')], { stdio: 'inherit' });
+} catch (e) {
+  console.warn('[build] 模型权重缺失且无法从分片还原，扩展将无法推理');
+}
+
 fs.mkdirSync(path.join(ROOT, 'extension', 'models', 'Xenova', 'distilbert-base-multilingual-cased-sentiments-student', 'onnx'), { recursive: true });
 if (fs.existsSync(MODEL_DIR)) {
   const extModels = path.join(ROOT, 'extension', 'models', 'Xenova', 'distilbert-base-multilingual-cased-sentiments-student');

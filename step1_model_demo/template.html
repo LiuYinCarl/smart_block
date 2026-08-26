@@ -6,7 +6,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SmartBlock · 本地轻量语言模型标注演示（<50MB）</title>
+<title>SmartBlock · 本地多语言模型标注演示</title>
 <style>
   :root { --bg:#f5f6f7; --card:#fff; --line:#e5e6eb; --text:#1f2329; --sub:#86909c; --accent:#165dff; }
   * { box-sizing: border-box; }
@@ -45,15 +45,15 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>🧠 SmartBlock · 本地轻量语言模型标注演示</h1>
+    <h1>🧠 SmartBlock · 本地多语言模型标注演示</h1>
     <p>
-      第一步交付：在浏览器<b>本地</b>运行一个 <b>&lt;50MB</b> 的小型语言模型，对短文本（评论 / 弹幕）打标记。
-      模型已内置在仓库（<code>models/</code>，多语言大模型 129MB），推理引擎同样本地化，
-      双击打开即可<b>完全离线</b>运行；推理在本地进行，内容<b>不会上传到任何服务器</b>。
+      第一步交付：在浏览器<b>本地</b>运行多语言情感模型，对短文本（评论 / 弹幕）打标记。
+      模型已内置在仓库（<code>models/</code>，约 130MB），推理引擎同样本地化；
+      推理在本地进行，内容<b>不会上传到任何服务器</b>。
     </p>
     <div class="badges">
-      <span class="badge green">引擎 A · 轻量 n-gram（内置语料，中文/英文通用，&lt;1MB，毫秒级）</span>
-      <span class="badge" id="mb-badge">引擎 B · MobileBERT-MNLI 零样本（约 25.7MB，英文）</span>
+      <span class="badge green">多语言情感模型（distilbert-multilingual，中英等 100+ 语言）</span>
+      <span class="badge" id="mb-badge">模型加载中…</span>
     </div>
   </header>
 
@@ -77,19 +77,15 @@
       <tbody id="results"></tbody>
     </table>
     <p class="note">
-      判定规则：<b>negative</b>（负面/攻击性）概率 ≥ 阈值即标记为需要处理。
-      MobileBERT 为英文零样本分类（标签 toxic/negative/neutral/positive），
-      中文等文本自动走轻量 n-gram 引擎。
+      判定规则：<b>negative</b>（负面/攻击性）置信度 ≥ 阈值即标记为需要处理。
       运行时依赖（推理库 / WASM 引擎 / 模型）均已本地化：推理库在 <code>lib/</code>、
-      WASM 在 <code>lib/wasm/</code>、模型在 <code>models/</code>（需 <code>python3 -m http.server</code> 提供 HTTP 服务，file:// 下大模型无法本地 fetch）。
-      本地文件缺失时自动回退到多源 CDN（npmmirror → jsdelivr → unpkg）。
+      WASM 在 <code>lib/wasm/</code>、模型在 <code>models/</code>（需 <code>python3 -m http.server</code> 提供 HTTP 服务，file:// 下浏览器无法直接 fetch 本地模型文件）。
+      全程零外网。
     </p>
   </div>
 </div>
 
 <script>
-/*__NGRAM__*/
-/*__CORPUS__*/
 /*__CLASSIFIER__*/
 /*__LIBRARY_LOADER__*/
 (function () {
@@ -122,7 +118,7 @@
       setStatus('<span class="ok">● 推理引擎就绪（本地）</span>');
       return lib;
     } catch (e) {
-      setStatus('<span class="err">● 推理引擎不可用：' + e.message + '（仅轻量模型可用）</span>');
+      setStatus('<span class="err">● 推理引擎不可用：' + e.message + '</span>');
       return null;
     }
   }
@@ -133,9 +129,8 @@
 
     // 统一分类器（多语言大模型）
     const clf = new SmartClassifier({
-      ngram,
       threshold,
-      localModelPath: '../models', // 仓库内置模型（需 HTTP 服务；file:// 无模型时仅显示轻量提示）
+      localModelPath: '../models', // 仓库内置模型（需 HTTP 服务；file:// 无法本地 fetch）
       loadTransformers: async () => {
         const l = (typeof transformers !== 'undefined') ? transformers : (window.transformers || null);
         if (l && l.pipeline) return l;
@@ -173,20 +168,20 @@
       ],
     };
 
-    // 懒加载 MobileBERT（模型在仓库内，本地读取；延迟让页面先可用）
+    // 加载多语言模型（模型在仓库内，本地读取；延迟让页面先可用）
     setTimeout(() => {
       if (!clf.loadTransformers) {
-        setStatus('<span class="err">● 推理引擎不可用，MobileBERT 跳过（轻量模型可用）</span>');
+        setStatus('<span class="err">● 推理引擎不可用，模型加载跳过</span>');
         return;
       }
-      setStatus('<span class="busy">● MobileBERT 初始化中…（模型内置在仓库，本地加载）</span>');
+      setStatus('<span class="busy">● 模型初始化中…（约 130MB，本地加载）</span>');
       clf.initTransformer().then(() => {
         if (clf.transformerStatus === 'ready') {
-          setStatus('<span class="ok">● MobileBERT 就绪（本地推理）</span>');
+          setStatus('<span class="ok">● 多语言模型就绪（本地推理）</span>');
           mbBadge.className = 'badge green';
-          mbBadge.textContent = '引擎 B · MobileBERT-MNLI 零样本（已就绪，约 25.7MB）';
+          mbBadge.textContent = '模型已就绪（约 130MB，本地）';
         } else {
-          setStatus('<span class="err">● MobileBERT 加载失败：' + (clf.transformerError || '未知错误') + '（轻量模型仍可用）</span>');
+          setStatus('<span class="err">● 模型加载失败：' + (clf.transformerError || '未知错误') + '</span>');
         }
       });
     }, 800);
@@ -226,7 +221,7 @@
           '<td>' + escapeHtml(r.text) + '</td>' +
           '<td><span class="tag ' + r.label + '">' + labelText + '</span></td>' +
           '<td><span class="bar"><i style="width:' + Math.round(score * 100) + '%;background:' + color + '"></i></span> ' + Math.round(score * 100) + '%</td>' +
-          '<td><span class="engine' + (r.engine === 'mobilebert' ? ' mb' : '') + '">' + (r.engine === 'mobilebert' ? 'MobileBERT' : '轻量 n-gram') + '</span></td>';
+          '<td><span class="engine' + (r.engine === 'multilingual' ? ' mb' : '') + '">' + (r.engine === 'multilingual' ? '多语言模型' : '未判定') + '</span></td>';
         tbody.appendChild(tr);
       }
       const tfoot = document.createElement('tr');

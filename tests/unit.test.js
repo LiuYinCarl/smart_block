@@ -170,11 +170,52 @@ test('smart_classifier: 无加载器 → error；缓存 LRU 淘汰', async () =>
   assert.ok(clf2.cache.size <= 3);
 });
 
+test('smart_classifier: pending 结果不入缓存，恢复后重新判定', async () => {
+  let fail = true;
+  const lib = {
+    env: {},
+    pipeline: async () => async (texts) => {
+      if (fail) throw new Error('inference boom');
+      return texts.map(() => ({ label: 'negative', score: 0.6 }));
+    },
+  };
+  const clf = makeClassifier({ loadTransformers: async () => lib });
+  await clf.initTransformer();
+
+  const r1 = await clf.classifyBatch(['一条测试评论']);
+  assert.equal(r1[0].engine, 'pending', '推理失败返回 pending');
+  assert.equal(clf.stats.cacheSize, 0, 'pending 结果不缓存');
+
+  fail = false;
+  const r2 = await clf.classifyBatch(['一条测试评论']);
+  assert.equal(r2[0].engine, 'multilingual', '恢复后对同一文本重新推理');
+  assert.equal(r2[0].flagged, true, '0.6 ≥ 0.5 应命中');
+});
+
+test('smart_classifier: 阈值调整后缓存命中按新阈值重算 flagged', async () => {
+  const clf = makeClassifier({ loadTransformers: async () => makeLib({ neg: 0.6 }) });
+  await clf.initTransformer();
+
+  const r1 = await clf.classifyBatch(['你这个傻逼']);
+  assert.equal(r1[0].flagged, true, '0.6 ≥ 0.5 命中');
+
+  clf.threshold = 0.9; // 面板调高阈值
+  const r2 = await clf.classifyBatch(['你这个傻逼']); // 缓存命中
+  assert.equal(r2[0].engine, 'multilingual');
+  assert.equal(r2[0].flagged, false, '0.6 < 0.9 不应再命中');
+
+  clf.threshold = 0.5;
+  const r3 = await clf.classifyBatch(['你这个傻逼']);
+  assert.equal(r3[0].flagged, true);
+});
+
 // ============================ 2. comment_watcher ============================
 
 test('comment_watcher: 站点配置 / 文本提取', () => {
   assert.ok(getSiteConfig('www.zhihu.com'));
   assert.ok(getSiteConfig('www.bilibili.com'));
+  assert.ok(getSiteConfig('weibo.com'));
+  assert.ok(getSiteConfig('m.weibo.com'), '子域名应回退到主域配置');
   assert.equal(getSiteConfig('unknown.example'), null);
   assert.ok(SITE_CONFIGS['www.zhihu.com'].leafSelectors.includes('.CommentContent'));
 
@@ -279,6 +320,61 @@ test('comment_watcher: 生命周期（已知站点 + 启发式 + 处理回调）
   if (savedLoc !== undefined) global.location = savedLoc; else delete global.location;
 });
 
+test('comment_watcher: 页面隐藏时挂起处理，恢复可见后继续', async () => {
+  const savedRI = global.requestIdleCallback;
+  const savedCI = global.cancelIdleCallback;
+  const savedDoc = global.document;
+  const savedLoc = global.location;
+
+  global.location = { hostname: 'www.zhihu.com' };
+  let idleCb = null;
+  let idleCalls = 0;
+  global.requestIdleCallback = (fn) => { idleCalls++; idleCb = fn; return idleCalls; };
+  global.cancelIdleCallback = () => { idleCb = null; };
+
+  const visListeners = [];
+  const doc = {
+    hidden: true,
+    body: mkEl('body'),
+    documentElement: mkEl('html'),
+    querySelectorAll: () => [],
+    addEventListener: (t, fn) => { if (t === 'visibilitychange') visListeners.push(fn); },
+    removeEventListener: (t, fn) => { const i = visListeners.indexOf(fn); if (i >= 0) visListeners.splice(i, 1); },
+  };
+  global.document = doc;
+
+  let classified = 0;
+  const watcher = new CommentWatcher({
+    classifyBatch: async (texts) => { classified += texts.length; return texts.map(() => ({ flagged: false, label: 'neutral', score: 0, engine: 'multilingual' })); },
+    onResult: () => {},
+    useHeuristic: false,
+  });
+  const leaf = mkEl('div');
+  leaf.textContent = '隐藏页测试评论';
+  watcher._tryEnqueue(leaf);
+  watcher._flush();
+  const before = idleCalls;
+
+  await watcher._processSlice();
+  await watcher._processSlice();
+  assert.equal(classified, 0, '页面隐藏时不推理');
+  assert.equal(idleCalls, before, '隐藏时不再反复重排空闲回调');
+  assert.ok(visListeners.length >= 1, '挂起时注册 visibilitychange');
+
+  doc.hidden = false;
+  visListeners.slice().forEach((fn) => fn());
+  assert.ok(idleCalls > before, '恢复可见后重新调度');
+  await idleCb();
+  assert.equal(classified, 1, '恢复后处理队列');
+  watcher.stop();
+  assert.equal(visListeners.length, 0, 'stop 移除 visibilitychange 监听');
+
+  if (savedRI !== undefined) global.requestIdleCallback = savedRI; else delete global.requestIdleCallback;
+  if (savedCI !== undefined) global.cancelIdleCallback = savedCI; else delete global.cancelIdleCallback;
+  if (savedDoc !== undefined) global.document = savedDoc; else delete global.document;
+  if (savedLoc !== undefined) global.location = savedLoc; else delete global.location;
+});
+
 // ============================ 3. ui ============================
 
 test('ui: 设置持久化 / 注入样式', () => {
@@ -373,7 +469,7 @@ test('ui: createPanel 交互', () => {
         if (!el._qCache) el._qCache = {};
         if (!el._qCache[sel]) {
           const q = mkEl('div');
-          q.value = sel.includes('threshold') ? '50' : (sel.includes('heuristic') ? '1' : sel.includes('transformer') ? '1' : 'mark');
+          q.value = sel.includes('threshold') ? '50' : (sel.includes('heuristic') ? '1' : 'mark');
           q.addEventListener = (t2, fn) => { (q._l = q._l || {})[t2] = fn; };
           q.parentNode = { querySelector: () => q };
           el._qCache[sel] = q;
