@@ -14,7 +14,6 @@ extension/hooks_main.js
 extension/models/
 extension/lib/
 extension/vendor/
-userscript/smart-block.user.js
 
 # 临时/诊断测试脚本
 tests/_diag*.mjs

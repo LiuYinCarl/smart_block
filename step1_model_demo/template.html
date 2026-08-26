@@ -48,7 +48,7 @@
     <h1>🧠 SmartBlock · 本地轻量语言模型标注演示</h1>
     <p>
       第一步交付：在浏览器<b>本地</b>运行一个 <b>&lt;50MB</b> 的小型语言模型，对短文本（评论 / 弹幕）打标记。
-      模型已内置在仓库（<code>models/</code> + <code>model_data.js</code>），推理引擎同样本地化，
+      模型已内置在仓库（<code>models/</code>，多语言大模型 129MB），推理引擎同样本地化，
       双击打开即可<b>完全离线</b>运行；推理在本地进行，内容<b>不会上传到任何服务器</b>。
     </p>
     <div class="badges">
@@ -81,14 +81,13 @@
       MobileBERT 为英文零样本分类（标签 toxic/negative/neutral/positive），
       中文等文本自动走轻量 n-gram 引擎。
       运行时依赖（推理库 / WASM 引擎 / 模型）均已本地化：推理库在 <code>lib/</code>、
-      WASM 在 <code>lib/wasm/</code>、模型在 <code>models/</code> 与 <code>model_data.js</code>；
+      WASM 在 <code>lib/wasm/</code>、模型在 <code>models/</code>（需 <code>python3 -m http.server</code> 提供 HTTP 服务，file:// 下大模型无法本地 fetch）。
       本地文件缺失时自动回退到多源 CDN（npmmirror → jsdelivr → unpkg）。
     </p>
   </div>
 </div>
 
 <script>
-/*__MODEL_WEIGHTS__*/
 /*__NGRAM__*/
 /*__CORPUS__*/
 /*__CLASSIFIER__*/
@@ -103,39 +102,9 @@
 
   const setStatus = (html) => { statusEl.innerHTML = html; };
 
-  // ============ 内嵌资源：仅 file:// 离线场景需要（HTTP 直接用仓库真实文件） ============
-  async function ensureEmbeddedData() {
-    if (location.protocol !== 'file:') return; // HTTP：模型/WASM 走真实文件
-    if (window.__SB_EMBED || window.__SB_WASM) return; // 已由静态标签加载
-    await loadScript('./model_data.js');
-    await loadScript('./wasm_data.js');
-    // 安装 fetch 补丁：拦截模型/WASM 请求，返回内嵌数据（file:// 下 fetch 本地文件被 CORS 禁止）
-    const EMBED = window.__SB_EMBED || {};
-    const WASM = window.__SB_WASM || {};
-    if (!Object.keys(EMBED).length && !Object.keys(WASM).length) return;
-    const cache = {};
-    const decode = (name, src) => {
-      if (!cache[name]) {
-        const bin = atob(src);
-        const u8 = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-        cache[name] = u8;
-      }
-      return cache[name];
-    };
-    const origFetch = window.fetch;
-    window.fetch = async (input, init) => {
-      const url = typeof input === 'string' ? input : (input && input.url) || '';
-      for (const name in EMBED) if (url.includes(name)) return new Response(decode(name, EMBED[name]), { status: 200 });
-      for (const name in WASM) if (url.includes(name)) return new Response(decode(name, WASM[name]), { status: 200 });
-      return origFetch(input, init);
-    };
-  }
-
   // ============ 加载推理引擎（仅本地源，零外网） ============
   async function loadLib() {
     try {
-      await ensureEmbeddedData();
       const lib = await loadTransformersLibrary({
         extraSources: ['./lib/transformers.umd.js'], // 仓库内置（UMD 包装），file:// 离线可用
         onStatus: (m) => setStatus('<span class="busy">● ' + m + '</span>'),
@@ -149,7 +118,7 @@
         w.numThreads = 1;
         w.proxy = false;
       } catch (e) { /* ignore */ }
-      lib.env.useBrowserCache = false; // 模型已本地内嵌，无需浏览器缓存
+      lib.env.useBrowserCache = false; // 模型在仓库本地，无需浏览器缓存
       setStatus('<span class="ok">● 推理引擎就绪（本地）</span>');
       return lib;
     } catch (e) {
@@ -162,16 +131,11 @@
   (async function init() {
     const lib = await loadLib();
 
-    // 轻量模型：优先加载预训练权重（build 时离线训练），无则运行时训练
-    const ngram = new NGramModel(CORPUS);
-    if (window.__sbModelWeights) { try { ngram.loadWeights(window.__sbModelWeights); } catch (e) { ngram.train(); } }
-    else ngram.train();
-
-    // 统一分类器
+    // 统一分类器（多语言大模型）
     const clf = new SmartClassifier({
       ngram,
       threshold,
-      localModelPath: '../models', // 仓库内置模型；file:// 由补丁读取内嵌数据，缺失时回退 CDN
+      localModelPath: '../models', // 仓库内置模型（需 HTTP 服务；file:// 无模型时仅显示轻量提示）
       loadTransformers: async () => {
         const l = (typeof transformers !== 'undefined') ? transformers : (window.transformers || null);
         if (l && l.pipeline) return l;

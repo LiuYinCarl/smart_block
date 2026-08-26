@@ -16,17 +16,6 @@
         "<all_urls>"
       ],
       "js": [
-        "hooks_main.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN",
-      "all_frames": false
-    },
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
         "content.js"
       ],
       "run_at": "document_start",

@@ -258,7 +258,6 @@ function createPanel({ settings, onSettingsChange, getStats, getModelStatus }) {
     else modelHtml = '<span class="busy">● 轻量模型就绪</span>';
     statusEl.innerHTML =
       `<div>评论 已处理 ${st.processed || 0} 条 · 命中 ${st.flagged || 0} 条</div>` +
-      (st.dmAsked ? `<div>弹幕 判定 ${st.dmAsked} 条 · 拦截 ${st.dmFiltered || 0} 条</div>` : '') +
       `<div>${modelHtml}</div>`;
   };
 

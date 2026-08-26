@@ -44,9 +44,7 @@ smart_block/
 │   └── Xenova/mobilebert-uncased-mnli/
 ├── step1_model_demo/
 │   └── index.html            # 第一步交付：自包含本地模型演示页（模型打标签演示）
-├── userscript/
-│   └── smart-block.user.js   # 第二步交付：单文件油猴脚本（安装即用）
-├── extension/                # 第二步交付（备选）：Chrome MV3 插件
+├── extension/                # 第二步交付：Chrome MV3 插件（唯一交付形态）
 │   ├── manifest.json
 │   ├── content.js            # 打包产物（内联全部模块 + transformers 库）
 │   ├── popup.html
@@ -135,16 +133,6 @@ smart_block/
 - **零外网**：模型（约 25.7MB）、推理库、WASM 引擎全部随仓库分发；演示页双击即可离线运行；
 - 油猴脚本需本地静态服务提供模型/WASM（默认 `http://127.0.0.1:8000`，见安装说明）；
 - 评论/弹幕文本仅在本机 WASM 中推理，**绝不上传**；模型加载显式禁用远端（`allowRemoteModels=false`）。
-
----
-
-## 备选：Chrome 扩展（MV3）
-
-1. 打开 `chrome://extensions`，开启「开发者模式」；
-2. 「加载已解压的扩展程序」→ 选择 `extension/` 目录；
-3. 刷新页面即可（用法与油猴版一致，右下角悬浮按钮）。
-
-> 扩展版把 transformers.js 库内联进 `content.js`（约 900KB），模型仍按需从 CDN 下载一次并缓存。
 
 ---
 

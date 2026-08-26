@@ -108,6 +108,7 @@ class CommentWatcher {
     this.config = getSiteConfig(loc.hostname);
     this.processed = new WeakSet();
     this.queue = [];
+    this._expandTimers = [];
     this.busy = false;
     this.stats = { processed: 0, flagged: 0 };
     this._idle = null;
@@ -168,9 +169,9 @@ class CommentWatcher {
           }
         }
       };
-      setTimeout(tryExpand, 2500);
-      setTimeout(tryExpand, 8000);
-      setTimeout(tryExpand, 15000);
+      this._expandTimers.push(setTimeout(tryExpand, 2500));
+      this._expandTimers.push(setTimeout(tryExpand, 8000));
+      this._expandTimers.push(setTimeout(tryExpand, 15000));
     }
   }
 
@@ -178,6 +179,8 @@ class CommentWatcher {
     if (this._observer) this._observer.disconnect();
     if (this._obTimer) clearTimeout(this._obTimer);
     if (this._idle) cancelIdleCallback(this._idle);
+    for (const t of this._expandTimers) clearTimeout(t);
+    this._expandTimers = [];
   }
 
   _tryEnqueue(el) {
@@ -208,7 +211,7 @@ class CommentWatcher {
         this._flush(); // 页面不可见时延后
         return;
       }
-      const slice = this.queue.splice(0, 4); // 每片最多 4 条，避免卡顿
+      const slice = this.queue.splice(0, 10); // 批量推理（WASM 批量比逐条快，10 条一批平衡流畅度）
       if (!slice.length) { this.busy = false; return; }
 
       const texts = slice.map((x) => x.text);

@@ -1,48 +1,29 @@
 /**
- * smart_classifier.js — 统一文本标注接口
+ * smart_classifier.js — 统一文本标注接口（仅大模型引擎）
  *
- * 双引擎自动路由：
- *  - 主引擎：多语言情感分类器（Xenova/distilbert-base-multilingual-cased-sentiments-student，
- *    129MB，支持中英等 100+ 语言，输出 positive/neutral/negative）—— 中文/英文都走它
- *  - 兜底：内置 n-gram 模型（永远可用，毫秒级，弹幕同步判定走它）
- *  - Transformer 引擎不可用（离线 / 加载失败）时回退 n-gram。
+ * 主引擎：多语言情感分类器
+ *   Xenova/distilbert-base-multilingual-cased-sentiments-student（129MB）
+ *   支持中英等 100+ 语言，输出 positive / neutral / negative。
+ * 所有评论文本统一走大模型；引擎未就绪时返回 neutral（不标记，等待加载完成）。
  *
  * 返回统一结果：{ text, label, score, flagged, engine }
- *  - 主引擎 label ∈ positive/neutral/negative，flagged = P(negative) ≥ 阈值
- *  - ngram    : label ∈ negative/neutral/positive，flagged = P(negative) ≥ 阈值
+ *  - label ∈ positive/neutral/negative
+ *  - flagged = label==='negative' && score ≥ 阈值
+ *  - engine ∈ 'multilingual' | 'pending'（模型未就绪）
  */
 
 /* global module */
 
-function isCJK(text) {
-  let cjk = 0, total = 0;
-  for (const ch of String(text || '')) {
-    if (/\s/.test(ch)) continue;
-    total++;
-    const c = ch.codePointAt(0);
-    if (
-      (c >= 0x4e00 && c <= 0x9fff) ||   // CJK 统一表意文字
-      (c >= 0x3400 && c <= 0x4dbf) ||   // CJK 扩展 A
-      (c >= 0x3040 && c <= 0x30ff) ||   // 日文假名
-      (c >= 0xac00 && c <= 0xd7af)      // 韩文
-    ) cjk++;
-  }
-  return total > 0 && cjk / total >= 0.2;
-}
-
 class SmartClassifier {
   /**
    * @param {Object} opts
-   * @param {object} opts.ngram 已训练的 NGramModel 实例
-   * @param {number} [opts.threshold=0.5] 触发标注/隐藏的阈值
+   * @param {number} [opts.threshold=0.5] 触发标注的阈值
    * @param {() => Promise<object>} [opts.loadTransformers] 懒加载 transformers 库（返回全局对象）
    * @param {string} [opts.modelId='Xenova/distilbert-base-multilingual-cased-sentiments-student']
-   * @param {string|null} [opts.localModelPath=null] 本地模型目录（相对页面或绝对 URL）。
-   *   设置后**只**从本地加载（离线可用）；本地缺失时直接失败，绝不联网。
-   * @param {boolean} [opts.allowRemote=false] 是否允许远端加载（默认 false：严格本地）。
+   * @param {string|null} [opts.localModelPath=null] 本地模型目录（相对页面或绝对 URL），严格本地
+   * @param {boolean} [opts.allowRemote=false] 是否允许远端加载（默认 false）
    */
   constructor(opts = {}) {
-    this.ngram = opts.ngram;
     this.threshold = opts.threshold ?? 0.5;
     this.loadTransformers = opts.loadTransformers || null;
     this.modelId = opts.modelId || 'Xenova/distilbert-base-multilingual-cased-sentiments-student';
@@ -50,27 +31,24 @@ class SmartClassifier {
     this.allowRemote = opts.allowRemote ?? false;
 
     this.pipe = null;
-    this.transformerStatus = 'idle'; // idle | loading | ready | error | unavailable
+    this.transformerStatus = 'idle'; // idle | loading | ready | error
     this.transformerError = null;
     this._chain = Promise.resolve();
 
-    // 结果缓存（按文本哈希去重，LRU 上限）
+    // 结果缓存（按文本去重，LRU 上限）
     this.cache = new Map();
     this.cacheCap = 8000;
   }
 
   get stats() {
-    return {
-      ngramSamples: this.ngram ? this.ngram.nSamples : 0,
-      transformerStatus: this.transformerStatus,
-      cacheSize: this.cache.size,
-    };
+    return { transformerStatus: this.transformerStatus, cacheSize: this.cache.size };
   }
 
-  /** 懒加载并初始化 Transformer 零样本分类器（幂等） */
+  /** 懒加载并初始化多语言情感分类器（幂等） */
   initTransformer() {
     if (!this.loadTransformers) {
-      this.transformerStatus = 'unavailable';
+      this.transformerStatus = 'error';
+      this.transformerError = '未配置 transformers 加载器';
       return Promise.resolve();
     }
     if (this.transformerStatus === 'ready' || this.transformerStatus === 'loading') {
@@ -81,26 +59,20 @@ class SmartClassifier {
       try {
         const lib = await this.loadTransformers();
         if (!lib || !lib.pipeline) throw new Error('transformers 库不可用');
-        // 注意：esbuild IIFE 打包后 lib.env 是 getter-only 属性，**不能**重新赋值
-        // （浏览器严格模式下会抛 "Cannot set property env ... which has only a getter"）。
-        // 因此只读取 env 并修改其自身属性。
+        // 注意：esbuild IIFE 打包后 lib.env 是 getter-only 属性，只能读不能赋值
         let env = lib.env;
         if (!env) {
-          try { lib.env = {}; env = lib.env; } catch (e) { env = {}; } // 库无 env 时尝试创建，失败则用孤立对象
+          try { lib.env = {}; env = lib.env; } catch (e) { env = {}; }
         }
         if (this.localModelPath) {
-          // 严格本地：只从本地目录加载模型
           env.allowLocalModels = true;
           env.localModelPath = this.localModelPath;
         } else {
           env.allowLocalModels = false;
         }
-        env.allowRemoteModels = this.allowRemote; // 默认 false：绝不访问远端
+        env.allowRemoteModels = this.allowRemote;
         if (typeof caches !== 'undefined' && !this.allowRemote) {
-          // 本地模式不需要浏览器缓存（文件已在仓库）
           env.useBrowserCache = false;
-        } else if (typeof caches !== 'undefined') {
-          env.useBrowserCache = true;
         }
         this.pipe = await lib.pipeline('text-classification', this.modelId, {
           quantized: true,
@@ -109,20 +81,20 @@ class SmartClassifier {
         this.transformerStatus = 'ready';
       } catch (e) {
         this.transformerStatus = 'error';
-        this.transformerError = String(e && e.message || e);
-        console.warn('[SmartBlock] MobileBERT 加载失败，将回退到 n-gram 引擎：', e);
+        this.transformerError = String((e && e.message) || e);
+        console.warn('[SmartBlock] 多语言模型加载失败：', e);
       }
     })();
     return this._chain;
   }
 
-  /** 单条文本分类 */
+  /** 单条分类 */
   async classify(text) {
     const r = await this.classifyBatch([text]);
     return r[0];
   }
 
-  /** 批量分类（自动路由 + 缓存） */
+  /** 批量分类（缓存 + 大模型推理；未就绪返回 neutral 不标记） */
   async classifyBatch(texts) {
     const results = [];
     const pending = [];
@@ -144,55 +116,42 @@ class SmartClassifier {
           for (let i = 0; i < pending.length; i++) {
             const it = pending[i];
             const o = outs[i] || {};
-            // text-classification 输出：{ label, score }
             const neg = typeof o.score === 'number' ? o.score : 0;
             const label = o.label || 'neutral';
             it._res = {
               text: it.text,
               label,
               score: neg,
-              // 仅负面标签且置信度达阈值才算 flagged（positive 的 score 是正面置信度）
+              // 仅负面标签且置信度达阈值才算命中（positive 的 score 是正面置信度）
               flagged: label === 'negative' && neg >= this.threshold,
               engine: 'multilingual',
             };
           }
         } catch (e) {
-          console.warn('[SmartBlock] transformer 推理失败，回退 ngram：', e);
+          console.warn('[SmartBlock] 模型推理失败：', e);
           for (const it of pending) {
-            const r = this.ngram.predict(it.text);
-            it._res = {
-              text: it.text, label: r.label, score: r.scores.negative,
-              flagged: r.scores.negative >= this.threshold, engine: 'ngram',
-            };
+            it._res = { text: it.text, label: 'neutral', score: 0, flagged: false, engine: 'pending' };
           }
         }
       } else {
+        // 模型未就绪：不标记（加载完成后后续评论正常判定）
         for (const it of pending) {
-          const r = this.ngram.predict(it.text);
-          it._res = {
-            text: it.text, label: r.label, score: r.scores.negative,
-            flagged: r.scores.negative >= this.threshold, engine: 'ngram',
-          };
+          it._res = { text: it.text, label: 'neutral', score: 0, flagged: false, engine: 'pending' };
         }
       }
     }
 
-    // 写回结果与缓存
     for (const it of results) {
       if (it._res) {
-        it._res.engine = it._res.engine; // noop，防呆
         Object.assign(it, it._res);
         delete it._res;
         this._cachePut(it.key, it);
-      } else {
-        // 理论上不会走到
-        Object.assign(it, { label: 'neutral', score: 0, flagged: false, engine: 'ngram' });
       }
     }
     return results;
   }
 
-  /** 串行化 Transformer 调用，避免 WASM 并发抖动 */
+  /** 串行化模型调用，避免 WASM 并发抖动 */
   _runTransformer(texts) {
     const task = this._chain.then(() => this.pipe(texts));
     this._chain = task.then(() => undefined, () => undefined);
@@ -200,7 +159,6 @@ class SmartClassifier {
   }
 
   _cacheKey(text) {
-    // 归一化后取哈希作为缓存键
     const t = String(text || '').trim().toLowerCase();
     let h = 5381;
     for (let i = 0; i < t.length; i++) h = ((h << 5) + h) ^ t.charCodeAt(i);
@@ -217,5 +175,5 @@ class SmartClassifier {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SmartClassifier, isCJK };
+  module.exports = { SmartClassifier };
 }
