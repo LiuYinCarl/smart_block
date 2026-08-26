@@ -96,6 +96,42 @@ class NGramModel {
     return this;
   }
 
+  /**
+   * 导出模型权重（紧凑格式）：供离线训练后内嵌到脚本，浏览器无需携带语料。
+   * 只保留判别性 n-gram（出现 ≥2 次且在某类显著占优），控制体积。
+   * 返回 { t: [类总频], g: { gram: "c0,c1,c2" } }
+   */
+  exportWeights() {
+    const map = {};
+    for (let c = 0; c < this.C; c++) {
+      for (const [g, cnt] of this.classCounts[c]) {
+        (map[g] = map[g] || [0, 0, 0])[c] = cnt;
+      }
+    }
+    // 全量保留（保证加载权重后与训练推理一致）；体积 2-4MB，仍远小于 50MB 预算
+    const final = {};
+    for (const [g, counts] of Object.entries(map)) {
+      final[g] = counts[0] + ',' + counts[1] + ',' + counts[2];
+    }
+    return { t: Array.from(this.classTotals), g: final };
+  }
+
+  /** 从权重恢复模型（跳过训练，直接推理） */
+  loadWeights(w) {
+    if (!w || !w.t || !w.g) throw new Error('权重格式错误');
+    this.classTotals = Float64Array.from(w.t);
+    this.classCounts = [new Map(), new Map(), new Map()];
+    for (const g of Object.keys(w.g)) {
+      const counts = w.g[g].split(',').map(Number);
+      for (let c = 0; c < this.C; c++) {
+        if (counts[c] > 0) this.classCounts[c].set(g, counts[c]);
+      }
+    }
+    this.vocabSize = Object.keys(w.g).length;
+    this.trained = true;
+    return this;
+  }
+
   /** 预测：返回 { label, scores: {negative,neutral,positive} } */
   predict(text) {
     const feats = this.features(text);

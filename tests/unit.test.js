@@ -212,6 +212,22 @@ function clearGlobals() {
 
 // ============================ 1. ngram_model ============================
 
+test('ngram_model: 权重导出/加载 与训练推理一致', () => {
+  const m = new NGramModel(CORPUS, { ngramMin: 1, ngramMax: 3, alpha: 0.3, scale: 2.0 });
+  m.train();
+  const w = m.exportWeights();
+  assert.ok(Object.keys(w.g).length > 1000, '权重条目数');
+  assert.equal(w.t.length, 3);
+  const loaded = new NGramModel([]).loadWeights(w);
+  assert.equal(loaded.trained, true);
+  for (const t of ['你这个傻逼，赶紧去死吧', '太棒了，支持up主！', '请问几点更新', '见识太少了吧']) {
+    const a = m.predict(t), b = loaded.predict(t);
+    assert.equal(a.label, b.label, '推理一致: ' + t);
+  }
+  // 非法权重
+  assert.throws(() => new NGramModel([]).loadWeights(null), /权重格式错误/);
+});
+
 test('ngram_model: 构造/归一化/特征/训练/预测', () => {
   const m = new NGramModel(CORPUS, { ngramMin: 1, ngramMax: 3, alpha: 0.3, scale: 2.0 });
   assert.equal(m.trained, false);

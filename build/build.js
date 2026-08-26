@@ -29,8 +29,23 @@ const FILES = [
 
 function read(p) { return fs.readFileSync(path.join(SRC, p), 'utf8'); }
 
+// ---------- 离线训练模型权重（corpus + 微博语料 → 紧凑权重，浏览器免训练） ----------
+function trainModelWeights() {
+  const { NGramModel } = require(path.join(SRC, 'ngram_model.js'));
+  const { CORPUS } = require(path.join(SRC, 'corpus.js'));
+  const extFile = path.join(ROOT, 'tools', 'data', 'weibo_sampled.json');
+  let ext = [];
+  if (fs.existsSync(extFile)) {
+    ext = JSON.parse(fs.readFileSync(extFile, 'utf8')).map((x) => [x.t, x.l]);
+  }
+  const model = new NGramModel([...CORPUS, ...ext]);
+  model.train();
+  const w = model.exportWeights();
+  return 'window.__sbModelWeights = ' + JSON.stringify(w) + ';';
+}
+
 // ---------- 迷你 CommonJS 打包 ----------
-function buildBundle() {
+function buildBundle(weightsCode) {
   const parts = [];
   parts.push(`(function () {
 'use strict';
@@ -56,7 +71,8 @@ window.__sbWatcher = __require('comment_watcher');
 window.__sbUI = __require('ui');
 window.__sbLibLoader = __require('library_loader');
 __require('main');
-})();`);
+})();
+${weightsCode || ''}`);
   return parts.join('\n');
 }
 
@@ -88,8 +104,8 @@ function buildUserscript() {
   } else {
     console.warn('[build] 缺少 ' + vendor + '，油猴脚本将无推理引擎（轻量模型仍可用）');
   }
-  // 推理库内嵌进脚本本体（严格本地，零外网依赖）
-  return USERSCRIPT_HEADER + libSrc + '\n' + buildBundle() + '\n';
+  // 推理库内嵌进脚本本体（严格本地，零外网依赖）+ 训练好的模型权重
+  return USERSCRIPT_HEADER + libSrc + '\n' + buildBundle(trainModelWeights()) + '\n';
 }
 
 // ---------- 扩展主世界钩子（MAIN world：替换页面 WebSocket/fetch，经事件桥请求判定） ----------
@@ -163,7 +179,7 @@ window.__sbModelLocalPath = (typeof chrome !== 'undefined' && chrome.runtime && 
   ? chrome.runtime.getURL('models/') : null;
 window.__sbWasmPath = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL)
   ? chrome.runtime.getURL('lib/wasm/') : null;
-${buildBundle()}
+${buildBundle(trainModelWeights())}
 `;
 }
 
@@ -233,7 +249,8 @@ function buildDemo() {
     .replace('/*__NGRAM__*/', ngram)
     .replace('/*__CORPUS__*/', corpus)
     .replace('/*__CLASSIFIER__*/', classifier)
-    .replace('/*__LIBRARY_LOADER__*/', libLoader);
+    .replace('/*__LIBRARY_LOADER__*/', libLoader)
+    .replace('/*__MODEL_WEIGHTS__*/', trainModelWeights());
   return html;
 }
 

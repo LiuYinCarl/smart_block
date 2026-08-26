@@ -88,6 +88,7 @@
 </div>
 
 <script>
+/*__MODEL_WEIGHTS__*/
 /*__NGRAM__*/
 /*__CORPUS__*/
 /*__CLASSIFIER__*/
@@ -161,9 +162,10 @@
   (async function init() {
     const lib = await loadLib();
 
-    // 轻量模型（始终可用）
+    // 轻量模型：优先加载预训练权重（build 时离线训练），无则运行时训练
     const ngram = new NGramModel(CORPUS);
-    ngram.train();
+    if (window.__sbModelWeights) { try { ngram.loadWeights(window.__sbModelWeights); } catch (e) { ngram.train(); } }
+    else ngram.train();
 
     // 统一分类器
     const clf = new SmartClassifier({

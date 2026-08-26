@@ -73,9 +73,14 @@
 
     const settings = UI.loadSettings();
 
-    // 1) 轻量模型（始终可用，毫秒级训练）
+    // 1) 轻量模型：优先加载预训练权重（build 时离线训练，浏览器免训练），无权重则运行时训练
     const ngram = new NGram.NGramModel(window.__sbCorpus || []);
-    ngram.train();
+    if (window.__sbModelWeights) {
+      try { ngram.loadWeights(window.__sbModelWeights); }
+      catch (e) { console.warn('[SmartBlock] 权重加载失败，回退运行时训练：', e); ngram.train(); }
+    } else {
+      ngram.train();
+    }
 
     // 2) 统一分类器
     const classifier = new SmartClassifier.SmartClassifier({
