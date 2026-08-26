@@ -4,7 +4,7 @@
 
 > 这是一个两步交付的项目：
 > **第一步** — 本地运行一个非常轻量（<50MB）的语言模型，对短文本打标记（见 [演示页](#第一步本地模型演示)）；
-> **第二步** — 油猴脚本 / Chrome 扩展，用该模型在网页上自动标记或隐藏评论与弹幕。
+> **第二步** — Chrome 扩展，用该模型在网页上自动标记或隐藏评论。
 
 ---
 
@@ -96,11 +96,11 @@ smart_block/
 
 ---
 
-## 第二步：油猴脚本（推荐）
+## 第二步：Chrome 扩展（唯一交付形态）
 
-1. 安装 [Tampermonkey](https://www.tampermonkey.net/)（或 Violentmonkey）；
-2. 打开 `userscript/smart-block.user.js`，安装脚本（或把该文件拖进 Tampermonkey 管理面板）；
-3. 刷新目标网页。右下角出现 **🛡️ 悬浮按钮** 即生效。
+1. 打开 `chrome://extensions`，开启「开发者模式」；
+2. 「加载已解压的扩展程序」→ 选择 `extension/` 目录（模型已内置，无外网依赖）；
+3. 打开知乎等目标页面，右下角出现 **🛡️ 悬浮按钮** 即生效。
 
 支持的站点（评论）：B 站、YouTube、知乎、微博、X/Twitter、网易云音乐、豆瓣 + 通用启发式；
 弹幕：B 站直播（WebSocket 拦截）与历史弹幕（seg.so / list.so 接口拦截）。
@@ -131,7 +131,6 @@ smart_block/
 ### 网络与隐私
 
 - **零外网**：模型（约 25.7MB）、推理库、WASM 引擎全部随仓库分发；演示页双击即可离线运行；
-- 油猴脚本需本地静态服务提供模型/WASM（默认 `http://127.0.0.1:8000`，见安装说明）；
 - 评论/弹幕文本仅在本机 WASM 中推理，**绝不上传**；模型加载显式禁用远端（`allowRemoteModels=false`）。
 
 ---
@@ -180,7 +179,7 @@ title: OK toxic:0.92 / normal:0.05   ← 英文辱骂识别为 toxic 92%，全�
 > 技术说明：推理库 `transformers.min.js`（@xenova/transformers v2）是 **ESM 构建**，
 > 浏览器裸 `<script>` 无法执行（`Unexpected token 'export'`）。本项目按生态标准做法，
 > 用 **esbuild 打包为 IIFE**（`transformers.umd.js`，挂 `window.transformers`），
-> 演示页 / 油猴 / 扩展统一使用，兼容 file:// 与任意站点。
+> 演示页 / 扩展统一使用，兼容 file:// 与任意站点。
 
 ## 已知限制
 
