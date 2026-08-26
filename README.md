@@ -117,6 +117,14 @@ npm run build      # 合并模型分片 + 打包扩展 → extension/
 
 设置自动保存于页面 localStorage。
 
+### 效果截图（知乎评论标记）
+
+多语言大模型加载完成后，每条评论前会标记性质标签（负面 / 中性 / 正面 + AI 置信度）：
+
+| 知乎评论区标记效果 ① | 知乎评论区标记效果 ② |
+| --- | --- |
+| ![知乎评论标记 1](docs/screenshot-zhihu-1.png) | ![知乎评论标记 2](docs/screenshot-zhihu-2.png) |
+
 ### 网络与隐私
 
 - **零外网**：模型（约 130MB）、推理库、WASM 引擎全部随扩展分发，manifest 不申请任何 host 权限；
