@@ -292,16 +292,20 @@ for (const f of ['ort-wasm-simd.wasm', 'ort-wasm.wasm']) {
   }
 }
 // 复制模型到扩展目录（严格本地，扩展自包含）
-if (fs.existsSync(MODEL_DIR)) {
-  const extModels = path.join(ROOT, 'extension', 'models', 'Xenova', 'mobilebert-uncased-mnli');
+const MODEL_DIRS = [
+  { src: path.join(ROOT, 'models', 'Xenova', 'mobilebert-uncased-mnli'), name: 'mobilebert-uncased-mnli' },
+  { src: path.join(ROOT, 'models', 'Xenova', 'distilbert-base-multilingual-cased-sentiments-student'), name: 'distilbert-base-multilingual-cased-sentiments-student' },
+];
+for (const { src, name } of MODEL_DIRS) {
+  if (!fs.existsSync(src)) { console.warn('[build] 缺少 ' + src); continue; }
+  const extModels = path.join(ROOT, 'extension', 'models', 'Xenova', name);
   fs.mkdirSync(path.join(extModels, 'onnx'), { recursive: true });
   for (const f of ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'special_tokens_map.json', 'onnx/model_quantized.onnx']) {
-    fs.copyFileSync(path.join(MODEL_DIR, f), path.join(extModels, f));
+    const p = path.join(src, f);
+    if (fs.existsSync(p)) fs.copyFileSync(p, path.join(extModels, f));
   }
-  console.log('✓ extension/models 模型已内置（严格本地）');
-} else {
-  console.warn('[build] 缺少 models/ 目录，扩展将无模型（轻量模型仍可用）');
 }
+console.log('✓ extension/models 模型已内置（严格本地）');
 
 const targets = {
   [path.join(ROOT, 'userscript', 'smart-block.user.js')]: buildUserscript,

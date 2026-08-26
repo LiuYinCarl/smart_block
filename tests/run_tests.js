@@ -172,12 +172,12 @@ async function main() {
     });
     await clf.initTransformer();
     const out = await clf.classifyBatch(['You are an idiot and I hope you die', 'I love this video, great work!', '你这个傻逼']);
-    ok('MobileBERT 引擎就绪', clf.transformerStatus === 'ready');
-    ok('英文走 MobileBERT', out[0].engine === 'mobilebert' && out[0].flagged === true);
-    ok('英文正面不误判', out[1].engine === 'mobilebert' && out[1].flagged === false);
-    ok('中文走轻量模型', out[2].engine === 'ngram' && out[2].flagged === true);
+    ok('多语言情感引擎就绪', clf.transformerStatus === 'ready');
+    ok('英文辱骂判负面', out[0].engine === 'multilingual' && out[0].flagged === true);
+    ok('英文正面不误判', out[1].engine === 'multilingual' && out[1].flagged === false);
+    ok('中文辱骂判负面', out[2].engine === 'multilingual' && out[2].flagged === true);
   } catch (e) {
-    ok('MobileBERT 引擎测试', false, '未安装 @xenova/transformers，跳过（' + e.message.slice(0, 80) + '）');
+    ok('多语言情感引擎测试', false, '未安装 @xenova/transformers，跳过（' + e.message.slice(0, 80) + '）');
   }
 
   console.log(`\n========== 结果：${pass} 通过 / ${fail} 失败 ==========`);

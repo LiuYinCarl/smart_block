@@ -21,3 +21,7 @@ tests/_diag*.mjs
 tests/_e2e*.mjs
 tests/_ws_sim.mjs
 tests/_dbg*.mjs
+
+# 超大模型（>100MB，GitHub 单文件限制；用 tools/download_model.sh 下载）
+models/Xenova/distilbert-base-multilingual-cased-sentiments-student/
+extension/models/

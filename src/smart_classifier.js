@@ -2,14 +2,14 @@
  * smart_classifier.js — 统一文本标注接口
  *
  * 双引擎自动路由：
- *  - 中文/日文/韩文等 CJK 文本 → 内置 n-gram 模型（永远可用，毫秒级）
- *  - 英文/拉丁文本 → 下载的小型语言模型 MobileBERT-MNLI 零样本分类
- *    （约 25.7MB < 50MB，首次自动下载并缓存，推理完全在本地浏览器进行）
- *  - 如果 Transformer 引擎不可用（离线 / 加载失败），全部回退到 n-gram。
+ *  - 主引擎：多语言情感分类器（Xenova/distilbert-base-multilingual-cased-sentiments-student，
+ *    129MB，支持中英等 100+ 语言，输出 positive/neutral/negative）—— 中文/英文都走它
+ *  - 兜底：内置 n-gram 模型（永远可用，毫秒级，弹幕同步判定走它）
+ *  - Transformer 引擎不可用（离线 / 加载失败）时回退 n-gram。
  *
  * 返回统一结果：{ text, label, score, flagged, engine }
- *  - ngram     : label ∈ negative/neutral/positive，flagged = P(negative) ≥ 阈值
- *  - mobilebert: label ∈ toxic/negative/neutral/positive，flagged = P(toxic)+P(negative) ≥ 阈值
+ *  - 主引擎 label ∈ positive/neutral/negative，flagged = P(negative) ≥ 阈值
+ *  - ngram    : label ∈ negative/neutral/positive，flagged = P(negative) ≥ 阈值
  */
 
 /* global module */
@@ -36,8 +36,7 @@ class SmartClassifier {
    * @param {object} opts.ngram 已训练的 NGramModel 实例
    * @param {number} [opts.threshold=0.5] 触发标注/隐藏的阈值
    * @param {() => Promise<object>} [opts.loadTransformers] 懒加载 transformers 库（返回全局对象）
-   * @param {string} [opts.modelId='Xenova/mobilebert-uncased-mnli']
-   * @param {string[]} [opts.labels=['toxic','negative','neutral','positive']]
+   * @param {string} [opts.modelId='Xenova/distilbert-base-multilingual-cased-sentiments-student']
    * @param {string|null} [opts.localModelPath=null] 本地模型目录（相对页面或绝对 URL）。
    *   设置后**只**从本地加载（离线可用）；本地缺失时直接失败，绝不联网。
    * @param {boolean} [opts.allowRemote=false] 是否允许远端加载（默认 false：严格本地）。
@@ -46,8 +45,7 @@ class SmartClassifier {
     this.ngram = opts.ngram;
     this.threshold = opts.threshold ?? 0.5;
     this.loadTransformers = opts.loadTransformers || null;
-    this.modelId = opts.modelId || 'Xenova/mobilebert-uncased-mnli';
-    this.labels = opts.labels || ['toxic', 'negative', 'neutral', 'positive'];
+    this.modelId = opts.modelId || 'Xenova/distilbert-base-multilingual-cased-sentiments-student';
     this.localModelPath = opts.localModelPath || null;
     this.allowRemote = opts.allowRemote ?? false;
 
@@ -104,7 +102,7 @@ class SmartClassifier {
         } else if (typeof caches !== 'undefined') {
           env.useBrowserCache = true;
         }
-        this.pipe = await lib.pipeline('zero-shot-classification', this.modelId, {
+        this.pipe = await lib.pipeline('text-classification', this.modelId, {
           quantized: true,
           progress_callback: (p) => { this.lastProgress = p; },
         });
@@ -127,7 +125,7 @@ class SmartClassifier {
   /** 批量分类（自动路由 + 缓存） */
   async classifyBatch(texts) {
     const results = [];
-    const cjkBatch = [], enBatch = [];
+    const pending = [];
 
     for (const t of texts) {
       const key = this._cacheKey(t);
@@ -135,50 +133,32 @@ class SmartClassifier {
       if (hit) { results.push(hit); continue; }
       const item = { text: t, key };
       results.push(item);
-      (isCJK(t) ? cjkBatch : enBatch).push(item);
+      pending.push(item);
     }
 
-    // 中文等 → ngram（同步，快）
-    if (cjkBatch.length) {
-      for (const it of cjkBatch) {
-        const r = this.ngram.predict(it.text);
-        const score = r.scores.negative;
-        const res = {
-          text: it.text,
-          label: r.label,
-          score,
-          flagged: score >= this.threshold,
-          engine: 'ngram',
-        };
-        it._res = res;
-      }
-    }
-
-    // 英文等 → transformer（若可用）
-    if (enBatch.length) {
+    if (pending.length) {
       const ready = this.transformerStatus === 'ready' && this.pipe;
       if (ready) {
         try {
-          const outs = await this._runTransformer(enBatch.map((x) => x.text));
-          for (let i = 0; i < enBatch.length; i++) {
-            const it = enBatch[i];
+          const outs = await this._runTransformer(pending.map((x) => x.text));
+          for (let i = 0; i < pending.length; i++) {
+            const it = pending[i];
             const o = outs[i] || {};
-            const scores = {};
-            for (let j = 0; j < (o.labels || []).length; j++) scores[o.labels[j]] = o.scores[j] || 0;
-            const bad = (scores.toxic || 0) + (scores.negative || 0);
-            let label = o.labels && o.labels[0] || 'neutral';
+            // text-classification 输出：{ label, score }
+            const neg = typeof o.score === 'number' ? o.score : 0;
+            const label = o.label || 'neutral';
             it._res = {
               text: it.text,
               label,
-              score: bad,
-              flagged: bad >= this.threshold,
-              engine: 'mobilebert',
-              scores,
+              score: neg,
+              // 仅负面标签且置信度达阈值才算 flagged（positive 的 score 是正面置信度）
+              flagged: label === 'negative' && neg >= this.threshold,
+              engine: 'multilingual',
             };
           }
         } catch (e) {
           console.warn('[SmartBlock] transformer 推理失败，回退 ngram：', e);
-          for (const it of enBatch) {
+          for (const it of pending) {
             const r = this.ngram.predict(it.text);
             it._res = {
               text: it.text, label: r.label, score: r.scores.negative,
@@ -187,7 +167,7 @@ class SmartClassifier {
           }
         }
       } else {
-        for (const it of enBatch) {
+        for (const it of pending) {
           const r = this.ngram.predict(it.text);
           it._res = {
             text: it.text, label: r.label, score: r.scores.negative,
@@ -214,10 +194,7 @@ class SmartClassifier {
 
   /** 串行化 Transformer 调用，避免 WASM 并发抖动 */
   _runTransformer(texts) {
-    const task = this._chain.then(() => this.pipe(texts, this.labels, {
-      hypothesis_template: 'This text is {}.',
-      multi_label: false,
-    }));
+    const task = this._chain.then(() => this.pipe(texts));
     this._chain = task.then(() => undefined, () => undefined);
     return task;
   }

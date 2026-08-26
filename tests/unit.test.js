@@ -359,19 +359,19 @@ test('smart_classifier: 无 transformers 加载器', async () => {
   assert.equal(r.flagged, false);
 });
 
-test('smart_classifier: 加载成功 → 英文走 mobilebert，中文走 ngram', async () => {
+test('smart_classifier: 加载成功 → 全部文本走 multilingual（中英）', async () => {
   let pipelineCalled = 0;
   const lib = {
     env: {},
     pipeline: async (task, modelId, opts) => {
       pipelineCalled++;
-      assert.equal(task, 'zero-shot-classification');
-      assert.equal(modelId, 'Xenova/mobilebert-uncased-mnli');
+      assert.equal(task, 'text-classification');
+      assert.equal(modelId, 'Xenova/distilbert-base-multilingual-cased-sentiments-student');
       return async (texts) =>
         (Array.isArray(texts) ? texts : [texts]).map((t) => {
-          if (/idiot|die/.test(t)) return { labels: ['toxic', 'negative', 'neutral', 'positive'], scores: [0.9, 0.05, 0.03, 0.02] };
-          if (/love/.test(t)) return { labels: ['positive', 'neutral', 'negative', 'toxic'], scores: [0.95, 0.03, 0.01, 0.01] };
-          return { labels: ['neutral', 'positive', 'negative', 'toxic'], scores: [0.8, 0.1, 0.05, 0.05] };
+          if (/idiot|die|傻逼/.test(t)) return { label: 'negative', score: 0.93 };
+          if (/love/.test(t)) return { label: 'positive', score: 0.95 };
+          return { label: 'neutral', score: 0.8 };
         });
     },
   };
@@ -380,21 +380,21 @@ test('smart_classifier: 加载成功 → 英文走 mobilebert，中文走 ngram'
   assert.equal(clf.transformerStatus, 'ready');
   assert.ok(pipelineCalled >= 1);
 
-  // 缓存 + 路由
+  // 缓存 + 中英都走 multilingual
   const out = await clf.classifyBatch([
     'You are an idiot and I hope you die',
     'I love this video',
     '你这个傻逼',
     'You are an idiot and I hope you die', // 缓存命中
   ]);
-  assert.equal(out[0].engine, 'mobilebert');
+  assert.equal(out[0].engine, 'multilingual');
   assert.equal(out[0].flagged, true);
-  assert.equal(out[0].label, 'toxic');
+  assert.equal(out[0].label, 'negative');
   assert.ok(out[0].score > 0.9);
   assert.equal(out[1].flagged, false);
-  assert.equal(out[2].engine, 'ngram');
+  assert.equal(out[2].engine, 'multilingual');
   assert.equal(out[2].flagged, true);
-  assert.equal(out[3].engine, 'mobilebert'); // 缓存命中仍返回同一结果
+  assert.equal(out[3].engine, 'multilingual'); // 缓存命中仍返回同一结果
   assert.equal(clf.stats.cacheSize > 0, true);
 
   // classify 单条

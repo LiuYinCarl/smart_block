@@ -128,9 +128,10 @@ function markElement(el, result, config) {
   }
   badge.className = 'sb-flag-badge ' + cls;
   badge.textContent = '🔖 ' + text + (score ? ' ' + score : '');
+  const isAI = result.engine === 'mobilebert' || result.engine === 'multilingual';
   const engine = document.createElement('span');
-  engine.className = 'sb-tag ' + (result.engine === 'mobilebert' ? 'mobilebert' : 'ngram');
-  engine.textContent = result.engine === 'mobilebert' ? 'AI' : '轻量';
+  engine.className = 'sb-tag ' + (isAI ? 'mobilebert' : 'ngram');
+  engine.textContent = isAI ? 'AI' : '轻量';
   badge.appendChild(engine);
 
   target.insertBefore(badge, target.firstChild);

@@ -148,6 +148,7 @@
     // 4) 评论监听
     let transformerQueued = false;
     const queueTransformer = () => {
+      console.log('[SmartBlock] queueTransformer 触发，开始加载多语言模型');
       if (transformerQueued) return;
       transformerQueued = true;
       classifier.initTransformer();
@@ -155,7 +156,10 @@
     const watcher = new CommentWatcher.CommentWatcher({
       useHeuristic: settings.useHeuristic,
       classifyBatch: (texts) => classifier.classifyBatch(texts),
-      onFirstBatch: () => { if (settings.loadTransformer && settings.enabled) queueTransformer(); }, // 检测到评论后再加载 25MB 模型
+      onFirstBatch: () => {
+        console.log('[SmartBlock] onFirstBatch 触发, loadTransformer=', settings.loadTransformer, 'enabled=', settings.enabled);
+        if (settings.loadTransformer && settings.enabled) queueTransformer();
+      },
       onResult: (el, result) => {
         // 标记模式：每条评论都加性质标签（负面/中性/正面）
         if (!settings.enabled || settings.mode === 'off') return;
