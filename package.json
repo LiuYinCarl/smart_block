@@ -1,6 +1,6 @@
 {
   "name": "smart-block",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "本地多语言语言模型驱动的评论屏蔽（浏览器本地推理，零外网）",
   "scripts": {

@@ -62,7 +62,7 @@ smart_block/
 │   └── check_coverage.js     # 覆盖率门禁 ≥90%（node tests/check_coverage.js）
 ├── tools/prepare_model.js    # 合并模型分片还原完整权重（构建时自动调用）
 ├── tools/download_model.sh   # 分片缺失时从 HuggingFace 重新下载模型
-├── .github/workflows/        # CI（构建+测试+覆盖率门禁）与 Release（tag 触发打包发布）
+├── .github/workflows/        # CI（构建+测试+覆盖率门禁）
 └── package.json              # npm scripts：build / test / test:unit / test:coverage:gate
 ```
 
@@ -156,9 +156,10 @@ npm run test:coverage:gate  # 覆盖率门禁（行 ≥90%，分支 ≥60%）
 
 - **CI**（`.github/workflows/ci.yml`）：push 到 main/master 或提 PR 时自动执行
   `npm ci` → 构建（含模型分片合并）→ 集成自检 → 单元测试 → 覆盖率门禁；
-- **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）
-  自动构建、自检，并把打包好的 `smart-block-extension.zip`（内置模型，开箱即用）
-  作为附件发布到 GitHub Releases。
+- **发布（手动）**：改完代码提升版本号（`package.json` 与 `extension/manifest.json` 同步）后执行：
+  `npm run build` → `cd extension && zip -r ../smart-block-extension.zip .` →
+  `git tag vX.Y.Z && git push origin vX.Y.Z` →
+  `gh release create vX.Y.Z smart-block-extension.zip --title "SmartBlock vX.Y.Z" --generate-notes`。
 
 ## 已知限制
 

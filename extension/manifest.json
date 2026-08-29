@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SmartBlock 智能评论屏蔽",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在浏览器本地运行多语言情感模型（约 130MB，扩展内置），自动标记或隐藏网页负面评论。全部推理本地完成，不上传任何文本。",
   "content_scripts": [
     {

@@ -14,6 +14,7 @@ extension/hooks_main.js
 extension/models/
 extension/lib/
 extension/vendor/
+smart-block-extension.zip
 
 # 临时/诊断测试脚本
 tests/_diag*.mjs
