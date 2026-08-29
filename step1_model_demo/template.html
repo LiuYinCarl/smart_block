@@ -7,6 +7,7 @@
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SmartBlock · 本地多语言模型标注演示</title>
+<link rel="icon" href="data:,">
 <style>
   :root { --bg:#f5f6f7; --card:#fff; --line:#e5e6eb; --text:#1f2329; --sub:#86909c; --accent:#165dff; }
   * { box-sizing: border-box; }
@@ -169,9 +170,17 @@
     };
 
     // 加载多语言模型（模型在仓库内，本地读取；延迟让页面先可用）
+    let modelReady = false;
+    let autoRunQueued = false;
+    const runBtn = $('run');
+    runBtn.disabled = true;
+    runBtn.textContent = '⏳ 模型加载中…';
+
     setTimeout(() => {
       if (!clf.loadTransformers) {
         setStatus('<span class="err">● 推理引擎不可用，模型加载跳过</span>');
+        runBtn.disabled = false;
+        runBtn.textContent = '🚀 打标签';
         return;
       }
       setStatus('<span class="busy">● 模型初始化中…（约 130MB，本地加载）</span>');
@@ -182,6 +191,14 @@
           mbBadge.textContent = '模型已就绪（约 130MB，本地）';
         } else {
           setStatus('<span class="err">● 模型加载失败：' + (clf.transformerError || '未知错误') + '</span>');
+        }
+        modelReady = clf.transformerStatus === 'ready';
+        runBtn.disabled = false;
+        runBtn.textContent = '🚀 打标签';
+        // 就绪后自动执行排队中的首次示例（避免加载前跑出“未判定”空结果）
+        if (modelReady && autoRunQueued) {
+          autoRunQueued = false;
+          run();
         }
       });
     }, 800);
@@ -198,6 +215,12 @@
     async function run() {
       const texts = $('input').value.split('\n').map((s) => s.trim()).filter(Boolean);
       if (!texts.length) return;
+      if (!modelReady) {
+        // 模型未就绪：排队，就绪后自动执行（不产出“未判定”空结果）
+        setStatus('<span class="busy">● 模型加载中，就绪后自动开始…</span>');
+        autoRunQueued = true;
+        return;
+      }
       const btn = $('run');
       btn.disabled = true;
       btn.textContent = '⏳ 推理中…';
@@ -214,13 +237,15 @@
       tbody.innerHTML = '';
       for (const r of results) {
         const tr = document.createElement('tr');
-        const labelText = r.label === 'toxic' ? '攻击性' : (r.label === 'negative' ? '负面' : (r.label === 'positive' ? '正面' : '中性'));
-        const color = (r.label === 'toxic' || r.label === 'negative') ? '#f53f3f' : (r.label === 'positive' ? '#00b42a' : '#4e5969');
+        const pending = r.engine === 'pending';
+        const labelText = pending ? '未判定' : (r.label === 'toxic' ? '攻击性' : (r.label === 'negative' ? '负面' : (r.label === 'positive' ? '正面' : '中性')));
+        const color = pending ? '#86909c' : ((r.label === 'toxic' || r.label === 'negative') ? '#f53f3f' : (r.label === 'positive' ? '#00b42a' : '#4e5969'));
         const score = Math.max(0, Math.min(1, r.score));
+        const pct = pending ? '—' : Math.round(score * 100) + '%';
         tr.innerHTML =
           '<td>' + escapeHtml(r.text) + '</td>' +
           '<td><span class="tag ' + r.label + '">' + labelText + '</span></td>' +
-          '<td><span class="bar"><i style="width:' + Math.round(score * 100) + '%;background:' + color + '"></i></span> ' + Math.round(score * 100) + '%</td>' +
+          '<td><span class="bar"><i style="width:' + (pending ? 0 : Math.round(score * 100)) + '%;background:' + color + '"></i></span> ' + pct + '</td>' +
           '<td><span class="engine' + (r.engine === 'multilingual' ? ' mb' : '') + '">' + (r.engine === 'multilingual' ? '多语言模型' : '未判定') + '</span></td>';
         tbody.appendChild(tr);
       }
